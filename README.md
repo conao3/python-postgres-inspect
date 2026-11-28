@@ -1,4 +1,8 @@
-# postgres-inspect
+<p align="center"><img src="docs/assets/banner.png" alt="postgres-inspect: Inspect PostgreSQL databases and generate readable DDL statements" width="880"></p>
+<p align="center"><strong>Inspect PostgreSQL databases and generate readable DDL statements</strong></p>
+<p align="center"><a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/python-postgres-inspect" alt="License"></a> <a href="https://github.com/conao3/python-postgres-inspect/stargazers"><img src="https://img.shields.io/github/stars/conao3/python-postgres-inspect?style=flat" alt="GitHub stars"></a></p>
+<p align="center"><a href="#installation">Installation</a> | <a href="#quick-start">Quick Start</a> | <a href="#options">Options</a> | <a href="#license">License</a></p>
+<h1>postgres-inspect</h1>
 
 A lightweight command-line tool for inspecting PostgreSQL databases and generating DDL (Data Definition Language) statements.
 
