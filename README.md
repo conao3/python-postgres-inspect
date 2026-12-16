@@ -10,8 +10,9 @@ A lightweight command-line tool for inspecting PostgreSQL databases and generati
 
 - Extracts schema definitions from PostgreSQL databases
 - Generates clean, readable DDL output
-- Supports schema filtering and table exclusion patterns
-- Works with PostgreSQL and Redshift
+- Filters output by schema and table name
+- Optionally includes standalone indexes
+- Emits foreign keys that form a cycle after creating their tables
 
 ## Installation
 
@@ -22,7 +23,7 @@ poetry install
 ## Quick Start
 
 ```bash
-poetry run postgres-inspect --url postgresql://postgres:postgres@localhost:5432/mydb
+poetry run postgres-inspect --url postgresql+psycopg://postgres@localhost:5432/mydb
 ```
 
 For a sample database to experiment with, check out [docker-postgres-dvdrental](https://github.com/conao3-playground/docker-postgres-dvdrental).
@@ -39,11 +40,19 @@ postgresql://{username}:{password}@{host}:{port}/{database}
 
 ### `--schema <SCHEMA>`
 
-Target schema name. Defaults to `public`.
+Target schema name. If omitted, SQLAlchemy uses the connection's default schema
+(usually `public` on PostgreSQL).
+
+### `--include <PATTERN>`
+
+Emit only tables whose names match a regex (uses `re.search`). Patterns match the
+unqualified table name. For example, `--include '^sales_'` selects tables that start
+with `sales_`.
 
 ### `--exclude <PATTERN>`
 
-Exclude tables matching a regex pattern (uses `re.search`).
+Exclude tables matching a regex pattern (uses `re.search` on the unqualified
+table name). Exclusion wins if a table matches both patterns.
 
 For example, to exclude date-partitioned tables like `user_20231127` or `store_20231127`:
 
@@ -53,19 +62,48 @@ For example, to exclude date-partitioned tables like `user_20231127` or `store_2
 
 Note: Use single quotes to prevent shell glob expansion.
 
+### `--include-indexes`
+
+Emit standalone indexes after their owning tables, including unique and partial
+indexes that SQLAlchemy reflects. Indexes that back primary key or unique
+constraints are represented by the constraints themselves. Without this flag,
+standalone indexes are not printed.
+
+## Output scope
+
+This is a table DDL inspector, not a complete backup. It does not emit data,
+schema creation, standalone type definitions, views, triggers, or grants.
+SQLAlchemy may reflect additional tables referenced by foreign keys. The
+include and exclude patterns filter the emitted tables, not which tables are
+reflected. If a foreign key references a filtered-out table, that table must
+already exist when replaying the output. Review dependencies before applying
+any generated DDL.
+
 ## Sample Output
 
 See the [sample DDL output](https://github.com/conao3/python-postgres-inspect/blob/master/sample/dvdrental/ddl.sql) generated from the dvdrental database.
 
 ## Working with Redshift
 
-For Redshift compatibility, downgrade SQLAlchemy to version 1.x:
+Older Redshift dialects may require SQLAlchemy 1.x. If your dialect requires it,
+install the matching dialect and use a compatible SQLAlchemy version:
 
 ```bash
 poetry add 'sqlalchemy@^1'
 ```
 
 See [amundsen-io/amundsen#2105](https://github.com/amundsen-io/amundsen/issues/2105) for details.
+
+## Tests
+
+After installing the project dependencies, run the tests without a database:
+
+```bash
+poetry run python -m unittest discover -s tests -v
+```
+
+The tests mock engine creation and reflection and compile synthetic PostgreSQL
+metadata locally.
 
 ## License
 
