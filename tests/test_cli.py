@@ -18,9 +18,9 @@ class InspectCliTests(unittest.TestCase):
         self.addCleanup(engine_mock.stop)
         self.engine = self.create_engine.return_value
 
-        def reflect(metadata, *, bind):
+        def reflect(metadata, *, bind, schema=None):
             self.assertIs(bind, self.engine)
-            self.assertEqual(metadata.schema, self.expected_schema)
+            self.assertEqual(schema, self.expected_schema)
             self.populate(metadata)
 
         reflect_mock = patch.object(cli.sa.MetaData, "reflect", autospec=True)
@@ -98,7 +98,12 @@ class InspectCliTests(unittest.TestCase):
     def test_schema_filters_and_index_output(self):
         def populate(metadata):
             for name in ("sales", "north_sales", "old_sales", "inventory"):
-                table = sa.Table(name, metadata, sa.Column("name", sa.Text))
+                table = sa.Table(
+                    name,
+                    metadata,
+                    sa.Column("name", sa.Text),
+                    schema=self.expected_schema,
+                )
                 sa.Index(f"{name}_z", table.c.name)
                 sa.Index(
                     f"{name}_a",
@@ -223,10 +228,97 @@ class InspectCliTests(unittest.TestCase):
         )
         self.assertIn("DEFAULT 'line one  \nline two'", self.invoke())
 
+    def test_reflected_sql_text_is_emitted_verbatim(self):
+        # PostgreSQL returns these expressions as SQL source, so percent signs,
+        # colons, and backslashes have no driver or bind parameter meaning.
+        literal = r"'50% :name \:tag %(x)s'::text"
+
+        def populate(metadata):
+            table = sa.Table(
+                "rules",
+                metadata,
+                sa.Column("id", sa.Integer),
+                sa.Column("body", sa.Text, server_default=sa.text(literal)),
+                sa.Column(
+                    "copy", sa.Text, sa.Computed(sa.text(f"(body || {literal})"))
+                ),
+                sa.CheckConstraint(sa.text("(id % 2) = 0"), name="even%"),
+                sa.CheckConstraint(sa.text(f"body <> {literal}"), name="body_check"),
+            )
+            sa.Index(
+                "rules_idx",
+                sa.text(f"(body || {literal})"),
+                postgresql_where=sa.text(f"(body <> {literal})"),
+                _table=table,
+            )
+
+        self.populate = populate
+        ddl = self.invoke("--include-indexes")
+        self.assertIn(f"body TEXT DEFAULT {literal}", ddl)
+        self.assertIn(f"GENERATED ALWAYS AS ((body || {literal}))", ddl)
+        self.assertIn('CONSTRAINT "even%" CHECK ((id % 2) = 0)', ddl)
+        self.assertIn(f"CONSTRAINT body_check CHECK (body <> {literal})", ddl)
+        self.assertIn(
+            f"CREATE INDEX rules_idx ON rules ((body || {literal})) "
+            f"WHERE (body <> {literal});",
+            ddl,
+        )
+
+    def test_percent_signs_in_identifiers_are_not_doubled(self):
+        self.populate = lambda metadata: sa.Table(
+            "rate%", metadata, sa.Column("per%cent", sa.Integer)
+        )
+        ddl = self.invoke()
+        self.assertIn('CREATE TABLE "rate%"', ddl)
+        self.assertIn('"per%cent" INTEGER', ddl)
+
+    def test_foreign_key_to_default_schema_keeps_its_target(self):
+        def populate(metadata):
+            for schema in (None, "app"):
+                sa.Table(
+                    "users",
+                    metadata,
+                    sa.Column("id", sa.Integer, primary_key=True),
+                    schema=schema,
+                )
+            sa.Table(
+                "orders",
+                metadata,
+                sa.Column("user_id", sa.ForeignKey("users.id")),
+                sa.Column("app_user_id", sa.ForeignKey("app.users.id")),
+                schema="app",
+            )
+
+        self.populate = populate
+        self.expected_schema = "app"
+        ddl = self.invoke("--schema", "app")
+        self.assertIn("FOREIGN KEY(user_id) REFERENCES users (id)", ddl)
+        self.assertIn("FOREIGN KEY(app_user_id) REFERENCES app.users (id)", ddl)
+
+    def test_inherited_tables_follow_their_parents(self):
+        def populate(metadata):
+            sa.Table(
+                "a_child",
+                metadata,
+                sa.Column("id", sa.Integer),
+                postgresql_inherits=("z_parent", "filtered_parent"),
+            )
+            for name in ("z_parent", "filtered_parent"):
+                sa.Table(name, metadata, sa.Column("id", sa.Integer))
+
+        self.populate = populate
+        ddl = self.invoke("--exclude", "^filtered")
+        self.assertLess(
+            ddl.index("CREATE TABLE z_parent"), ddl.index("CREATE TABLE a_child")
+        )
+        self.assertRegex(ddl, r"INHERITS \( ?z_parent, filtered_parent ?\)")
+        self.assertNotIn("CREATE TABLE filtered_parent", ddl)
+
     def test_create_engine_errors_do_not_reveal_connection_details(self):
         for failure in (
             sa.exc.ArgumentError("private fixture details"),
             ModuleNotFoundError("private fixture details"),
+            ValueError("private fixture details"),
         ):
             with (
                 self.subTest(failure=type(failure)),

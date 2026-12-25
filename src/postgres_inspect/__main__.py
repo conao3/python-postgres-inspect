@@ -5,6 +5,22 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 
+class _VerbatimTextCompiler(postgresql.dialect.statement_compiler):
+    """Render reflected SQL source without interpreting colons as parameters."""
+
+    def visit_textclause(self, textclause, *args, **kwargs):
+        return textclause.text
+
+
+class _OutputDialect(postgresql.dialect):
+    statement_compiler = _VerbatimTextCompiler
+    supports_statement_cache = False
+
+    def __init__(self):
+        # The output is a script, not input for a driver that unescapes "%%".
+        super().__init__(paramstyle="named")
+
+
 def _regex_argument(value: str) -> str:
     try:
         re.compile(value)
@@ -37,6 +53,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _add_inheritance_dependencies(tables: list[sa.Table]) -> None:
+    for table in tables:
+        # Reflection reports parent names without their schemas, so only an
+        # unambiguous name can determine the order.
+        for name in table.dialect_options["postgresql"].get("inherits") or ():
+            parents = [
+                parent
+                for parent in tables
+                if parent.name == name and parent is not table
+            ]
+            if len(parents) == 1:
+                table.add_is_dependent_on(parents[0])
+
+
 def _render_schema(
     metadata: sa.MetaData,
     *,
@@ -53,9 +83,10 @@ def _render_schema(
         and (excluded is None or not excluded.search(table.name))
     ]
 
-    dialect = postgresql.dialect()
+    _add_inheritance_dependencies(tables)
+    dialect = _OutputDialect()
 
-    def render(ddl: sa.schema.ExecutableDDLElement) -> str:
+    def render(ddl: sa.sql.ClauseElement) -> str:
         # Strip only the exterior padding. Inside a SQL literal, spaces and
         # newlines can be part of a column's default value or an expression.
         return str(ddl.compile(dialect=dialect)).strip() + ";"
@@ -94,15 +125,17 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(
             "postgres-inspect: database driver unavailable; check the installed driver"
         ) from None
-    except sa.exc.SQLAlchemyError as exc:
+    except (sa.exc.SQLAlchemyError, ValueError) as exc:
         raise SystemExit(
             f"postgres-inspect: cannot initialize database engine ({type(exc).__name__}); "
             "check the database URL"
         ) from None
 
-    metadata = sa.MetaData(schema=args.schema)
+    # A schema on MetaData would also apply to foreign keys that target the
+    # connection's default schema.
+    metadata = sa.MetaData()
     try:
-        metadata.reflect(bind=engine)
+        metadata.reflect(bind=engine, schema=args.schema)
     except sa.exc.SQLAlchemyError as exc:
         # Driver errors can contain connection details, so do not echo them.
         raise SystemExit(
