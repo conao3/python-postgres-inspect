@@ -1,0 +1,80 @@
+{
+  "stage": 2,
+  "auditor_commit": "c74fb9f9eb5c2940c6df0d6da55fcdafc390a7ab",
+  "counts": {
+    "survived": 2,
+    "disproved": 2,
+    "vetoed": 0
+  },
+  "workflow_actions_lock_needed": false,
+  "findings": [
+    {
+      "id": "F1",
+      "source": "audit.json",
+      "verdict": "survived",
+      "reason": "PostgreSQL 16.2 replay failed without public.z_parent and silently inherited from that table when present instead of sales.z_parent."
+    },
+    {
+      "id": "F2",
+      "source": "audit.json",
+      "verdict": "disproved",
+      "reason": "Scalar input reproduces incorrect ordering only in synthetic metadata. SQLAlchemy 2.1.10 reflects a tuple even for one parent. No public scalar input or repository caller supplies one."
+    },
+    {
+      "id": "10WH1",
+      "source": "10wh.md",
+      "verdict": "survived",
+      "reason": "Indexed parent lookup preserved all statement lists and exceeded 1.5x for full rendering of 2000 direct children.",
+      "geomean_speedup": 2.733657,
+      "lower_95": 2.232843,
+      "original_indexed_ns": [
+        [
+          533244585,
+          238061930
+        ],
+        [
+          482185998,
+          317467792
+        ],
+        [
+          486183397,
+          167143319
+        ],
+        [
+          513561876,
+          198559266
+        ],
+        [
+          482055714,
+          215123087
+        ],
+        [
+          468699861,
+          147449292
+        ],
+        [
+          470432324,
+          135456861
+        ],
+        [
+          504468149,
+          143381209
+        ],
+        [
+          762712057,
+          290999573
+        ],
+        [
+          578670804,
+          144985352
+        ]
+      ]
+    },
+    {
+      "id": "CI1",
+      "source": "ci-wins.md",
+      "verdict": "disproved",
+      "reason": "Local warm installs exclude cache transfer and use a different Python version. No demonstrated net Actions win."
+    }
+  ]
+}
