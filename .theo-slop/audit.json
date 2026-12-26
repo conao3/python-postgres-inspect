@@ -1,0 +1,33 @@
+{
+  "base": "ed07644443265acfd95baab279ad6106fb211b02",
+  "stage": 1,
+  "reviewed_in_full": [
+    "src/postgres_inspect/__init__.py",
+    "src/postgres_inspect/__main__.py",
+    "tests/test_cli.py",
+    "sample/dvdrental/ddl.sql"
+  ],
+  "empty_categories": [
+    "infallible_tests", "redundant_wrappers", "repetitive_comments",
+    "dead_legacy_paths", "duplicated_logic", "fixed_sleeps"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "category": "bug",
+      "location": "src/postgres_inspect/__main__.py:104-112",
+      "scope": "DDL replay outside the parent schema search path",
+      "evidence": "sales.a_child inherits sales.z_parent but the compiler emits INHERITS (z_parent).",
+      "impact": "Replay can fail or bind to another schema's table."
+    },
+    {
+      "id": "F2",
+      "category": "bug",
+      "location": "src/postgres_inspect/__main__.py:60-67",
+      "scope": "Private helper with scalar postgresql_inherits only",
+      "evidence": "A string z_parent is iterated by character. The sorted output puts a_child first.",
+      "impact": "Incorrect creation order for synthetic metadata. SQLAlchemy 2.1.10 PostgreSQL reflection supplies tuples."
+    }
+  ],
+  "deletion_candidates": []
+}

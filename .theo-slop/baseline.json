@@ -1,0 +1,70 @@
+{
+  "base": "ed07644443265acfd95baab279ad6106fb211b02",
+  "environment": "Codex Cloud Linux, Python 3.12.14, Poetry 2.5.3, SQLAlchemy 2.1.10, psycopg 3.3.10",
+  "command": "poetry run python -m unittest discover -s tests -v",
+  "scope": "Fresh Poetry process per run including startup, installed dependencies, mocked database",
+  "runs": [
+    {
+      "wall_ns": 2065353390,
+      "unittest_seconds": 0.053,
+      "tests": 19,
+      "exit_code": 0
+    },
+    {
+      "wall_ns": 1311575926,
+      "unittest_seconds": 0.064,
+      "tests": 19,
+      "exit_code": 0
+    },
+    {
+      "wall_ns": 1424752701,
+      "unittest_seconds": 0.064,
+      "tests": 19,
+      "exit_code": 0
+    },
+    {
+      "wall_ns": 1593247680,
+      "unittest_seconds": 0.053,
+      "tests": 19,
+      "exit_code": 0
+    },
+    {
+      "wall_ns": 1448605137,
+      "unittest_seconds": 0.048,
+      "tests": 19,
+      "exit_code": 0
+    },
+    {
+      "wall_ns": 1475707552,
+      "unittest_seconds": 0.072,
+      "tests": 19,
+      "exit_code": 0
+    },
+    {
+      "wall_ns": 1647438044,
+      "unittest_seconds": 0.06,
+      "tests": 19,
+      "exit_code": 0
+    },
+    {
+      "wall_ns": 1959616012,
+      "unittest_seconds": 0.222,
+      "tests": 19,
+      "exit_code": 0
+    },
+    {
+      "wall_ns": 1823162985,
+      "unittest_seconds": 0.072,
+      "tests": 19,
+      "exit_code": 0
+    },
+    {
+      "wall_ns": 1337354722,
+      "unittest_seconds": 0.053,
+      "tests": 19,
+      "exit_code": 0
+    }
+  ],
+  "median_wall_ns": 1534477616.0,
+  "observed_flakes": 0
+}

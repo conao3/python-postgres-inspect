@@ -1,0 +1,18 @@
+postgres-inspect 0.1.0 at ed07644443265acfd95baab279ad6106fb211b02
+postgres_inspect/__init__.py exports no names.
+postgres_inspect.__main__ defines these public functions
+  parse_args(argv: list[str] | None = None) -> argparse.Namespace
+  main(argv: list[str] | None = None) -> None
+
+postgres-inspect = postgres_inspect.__main__:main
+python -m postgres_inspect
+  -h, --help             print help and exit 0
+  --url URL              required database URL
+  --schema SCHEMA        default None (connection default)
+  --include INCLUDE      regex string, default None
+  --exclude EXCLUDE      regex string, default None, empty string disables exclusion
+  --include-indexes      store_true, default False
+Regex search uses unqualified names. Exclusion wins.
+stdout contains semicolon-terminated table DDL separated by blank lines,
+optional standalone indexes and deferred foreign keys, or nothing for no matches.
+Argument errors exit 2. Handled engine, reflection and compilation errors exit 1.
