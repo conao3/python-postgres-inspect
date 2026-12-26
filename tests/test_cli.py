@@ -295,6 +295,10 @@ class InspectCliTests(unittest.TestCase):
         self.assertIn("FOREIGN KEY(user_id) REFERENCES users (id)", ddl)
         self.assertIn("FOREIGN KEY(app_user_id) REFERENCES app.users (id)", ddl)
 
+    def set_inheritance(self, *rows):
+        connection = self.engine.connect.return_value.__enter__.return_value
+        connection.execute.return_value = rows
+
     def test_inherited_tables_follow_their_parents(self):
         def populate(metadata):
             sa.Table(
@@ -307,12 +311,54 @@ class InspectCliTests(unittest.TestCase):
                 sa.Table(name, metadata, sa.Column("id", sa.Integer))
 
         self.populate = populate
+        self.set_inheritance(
+            ("s1", "a_child", True, "public", "z_parent", True),
+            ("s1", "a_child", True, "public", "filtered_parent", True),
+        )
         ddl = self.invoke("--exclude", "^filtered")
         self.assertLess(
             ddl.index("CREATE TABLE z_parent"), ddl.index("CREATE TABLE a_child")
         )
         self.assertRegex(ddl, r"INHERITS \( ?z_parent, filtered_parent ?\)")
         self.assertNotIn("CREATE TABLE filtered_parent", ddl)
+
+    def test_inherited_parents_keep_their_schemas(self):
+        def populate(metadata):
+            sa.Table(
+                "a_child",
+                metadata,
+                sa.Column("id", sa.Integer),
+                schema="Sales",
+                postgresql_inherits=("z_parent", "z_parent", "Rate%.x"),
+            )
+            sa.Table("z_parent", metadata, sa.Column("id", sa.Integer), schema="Sales")
+
+        self.populate = populate
+        self.expected_schema = "Sales"
+        self.set_inheritance(
+            ("other", "a_child", False, "other", "unrelated", False),
+            ("Sales", "a_child", False, "public", "z_parent", True),
+            ("Sales", "a_child", False, "Sales", "z_parent", False),
+            ("Sales", "a_child", False, "other", "Rate%.x", False),
+        )
+        ddl = self.invoke("--schema", "Sales")
+        self.assertLess(
+            ddl.index('CREATE TABLE "Sales".z_parent'),
+            ddl.index('CREATE TABLE "Sales".a_child'),
+        )
+        self.assertIn(
+            'INHERITS (public.z_parent, "Sales".z_parent, other."Rate%.x")', ddl
+        )
+
+    def test_unqualified_child_names_parent_in_another_schema(self):
+        self.populate = lambda metadata: sa.Table(
+            "child",
+            metadata,
+            sa.Column("id", sa.Integer),
+            postgresql_inherits=("parent",),
+        )
+        self.set_inheritance(("public", "child", True, "sales", "parent", False))
+        self.assertIn("INHERITS (sales.parent)", self.invoke())
 
     def test_create_engine_errors_do_not_reveal_connection_details(self):
         for failure in (

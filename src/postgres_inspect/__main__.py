@@ -53,18 +53,60 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _add_inheritance_dependencies(tables: list[sa.Table]) -> None:
-    for table in tables:
-        # Reflection reports parent names without their schemas, so only an
-        # unambiguous name can determine the order.
-        for name in table.dialect_options["postgresql"].get("inherits") or ():
-            parents = [
-                parent
-                for parent in tables
-                if parent.name == name and parent is not table
-            ]
-            if len(parents) == 1:
-                table.add_is_dependent_on(parents[0])
+# SQLAlchemy reflects parent names without their schemas.
+_INHERITANCE_QUERY = sa.text(
+    """
+    SELECT child_ns.nspname, child.relname, pg_catalog.pg_table_is_visible(child.oid),
+           parent_ns.nspname, parent.relname, pg_catalog.pg_table_is_visible(parent.oid)
+    FROM pg_catalog.pg_inherits AS i
+    JOIN pg_catalog.pg_class AS child ON child.oid = i.inhrelid
+    JOIN pg_catalog.pg_namespace AS child_ns ON child_ns.oid = child.relnamespace
+    JOIN pg_catalog.pg_class AS parent ON parent.oid = i.inhparent
+    JOIN pg_catalog.pg_namespace AS parent_ns ON parent_ns.oid = parent.relnamespace
+    WHERE child.relkind IN ('r', 'p')
+    ORDER BY i.inhrelid, i.inhseqno
+    """
+)
+
+
+def _resolve_inheritance(metadata: sa.MetaData, engine: sa.Engine) -> None:
+    """Qualify reflected parent names and order parents before their children."""
+    children = [
+        table
+        for table in metadata.tables.values()
+        if table.dialect_options["postgresql"].get("inherits")
+    ]
+    if not children:
+        return
+
+    # Tables reflected without a schema are those visible on the search path.
+    parents_by_child: dict[tuple[str | None, str], list[tuple[str, str, bool]]] = {}
+    with engine.connect() as connection:
+        for child_schema, child, child_visible, *parent in connection.execute(
+            _INHERITANCE_QUERY
+        ):
+            for schema in (child_schema, None) if child_visible else (child_schema,):
+                parents_by_child.setdefault((schema, child), []).append(tuple(parent))
+
+    tables = {(table.schema, table.name): table for table in metadata.tables.values()}
+    preparer = _OutputDialect().identifier_preparer
+    for table in children:
+        inherits = []
+        for schema, name, visible in parents_by_child.get(
+            (table.schema, table.name), ()
+        ):
+            if table.schema is None and visible:
+                inherits.append(name)
+            else:
+                # The compiler quotes each parent as a single identifier.
+                qualified = f"{preparer.quote_schema(schema)}.{preparer.quote(name)}"
+                inherits.append(sa.sql.quoted_name(qualified, quote=False))
+            for parent_schema in (schema, None) if visible else (schema,):
+                parent = tables.get((parent_schema, name))
+                if parent is not None:
+                    table.add_is_dependent_on(parent)
+        if inherits:
+            table.dialect_options["postgresql"]["inherits"] = tuple(inherits)
 
 
 def _render_schema(
@@ -83,7 +125,6 @@ def _render_schema(
         and (excluded is None or not excluded.search(table.name))
     ]
 
-    _add_inheritance_dependencies(tables)
     dialect = _OutputDialect()
 
     def render(ddl: sa.sql.ClauseElement) -> str:
@@ -136,6 +177,7 @@ def main(argv: list[str] | None = None) -> None:
     metadata = sa.MetaData()
     try:
         metadata.reflect(bind=engine, schema=args.schema)
+        _resolve_inheritance(metadata, engine)
     except sa.exc.SQLAlchemyError as exc:
         # Driver errors can contain connection details, so do not echo them.
         raise SystemExit(
